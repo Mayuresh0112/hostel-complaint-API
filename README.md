@@ -115,6 +115,10 @@ Response (`200 OK`):
 - `DB_PASSWORD`
 - `DB_NAME` (`hostel_management`)
 - `ALLOWED_ORIGINS` (`*` or your allowed origins)
+- `AUTO_DELETE_ENABLED` (`true` by default — deletes complaints older than `COMPLAINT_RETENTION_DAYS` on startup and periodically while running)
+- `COMPLAINT_RETENTION_DAYS` (`2` by default)
+- `CLEANUP_INTERVAL_MINUTES` (`60` by default)
+- `AUTO_DELETE_ONLY_RESOLVED` (`false` by default — set to `true` to keep unresolved complaints)
 
 You do **not** need to set `DB_SSL_CA` when deploying — the API automatically uses the bundled `certs/isrgrootx1.pem` (public Let's Encrypt root certificate) on Linux and Windows, with `certifi` as a fallback.
 

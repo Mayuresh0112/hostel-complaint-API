@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import uuid
@@ -8,6 +9,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.cleanup import run_cleanup_loop
 from app.config import get_settings
 from app.database import check_db_connection, close_pool, init_pool
 from app.routers import auth, complaints
@@ -30,8 +32,29 @@ async def lifespan(_app: FastAPI):
         logger.exception(
             "Database pool initialization failed on startup; API will retry on requests"
         )
-    yield
-    close_pool()
+
+    stop_event = asyncio.Event()
+    cleanup_task = None
+    if settings.auto_delete_enabled:
+        cleanup_task = asyncio.create_task(
+            run_cleanup_loop(
+                stop_event=stop_event,
+                retention_days=settings.complaint_retention_days,
+                interval_minutes=settings.cleanup_interval_minutes,
+                only_resolved=settings.auto_delete_only_resolved,
+            )
+        )
+
+    try:
+        yield
+    finally:
+        stop_event.set()
+        if cleanup_task is not None:
+            try:
+                await cleanup_task
+            except Exception:
+                logger.exception("Error while stopping auto-cleanup task")
+        close_pool()
 
 
 app = FastAPI(

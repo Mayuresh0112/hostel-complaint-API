@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import Optional
 
 import certifi
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -38,6 +39,12 @@ class Settings(BaseSettings):
 
     # CORS (comma-separated origins, or "*")
     allowed_origins: str = "*"
+
+    # Automatic cleanup of old complaints
+    auto_delete_enabled: bool = True
+    complaint_retention_days: int = Field(default=2, ge=1)
+    cleanup_interval_minutes: int = Field(default=60, ge=1)
+    auto_delete_only_resolved: bool = False
 
     @property
     def allowed_origins_list(self) -> list[str]:

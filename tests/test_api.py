@@ -1,11 +1,21 @@
+from contextlib import contextmanager
 from datetime import datetime
 from unittest.mock import patch
 
 import pymysql
+import pytest
 from fastapi.testclient import TestClient
 
+from app.cleanup import delete_expired_complaints
 from app.database import get_db
 from app.main import app
+
+
+@pytest.fixture(autouse=True)
+def disable_live_cleanup():
+    """Prevent unit tests from running DELETE queries against the real database."""
+    with patch("app.cleanup.delete_expired_complaints", return_value=0):
+        yield
 
 
 class FakeCursor:
@@ -271,3 +281,53 @@ def test_mysql_error_returns_503_without_leaking_details():
     assert res.json() == {
         "detail": "Database is temporarily unavailable. Please try again."
     }
+
+
+def test_delete_expired_complaints_all_statuses():
+    class DeleteCursor(FakeCursor):
+        def __init__(self, rowcount: int):
+            super().__init__()
+            self.rowcount = rowcount
+
+    cursor = DeleteCursor(rowcount=5)
+
+    @contextmanager
+    def fake_get_db_connection():
+        yield FakeConnection(cursor)
+
+    with patch("app.cleanup.get_db_connection", fake_get_db_connection):
+        deleted = delete_expired_complaints(retention_days=2, only_resolved=False)
+
+    assert deleted == 5
+    query, params = cursor.executed[0]
+    assert "DELETE FROM complaints" in query
+    assert "INTERVAL %s DAY" in query
+    assert "resolved" not in query.lower()
+    assert params == (2,)
+
+
+def test_delete_expired_complaints_only_resolved():
+    class DeleteCursor(FakeCursor):
+        def __init__(self, rowcount: int):
+            super().__init__()
+            self.rowcount = rowcount
+
+    cursor = DeleteCursor(rowcount=2)
+
+    @contextmanager
+    def fake_get_db_connection():
+        yield FakeConnection(cursor)
+
+    with patch("app.cleanup.get_db_connection", fake_get_db_connection):
+        deleted = delete_expired_complaints(retention_days=2, only_resolved=True)
+
+    assert deleted == 2
+    query, params = cursor.executed[0]
+    assert "DELETE FROM complaints" in query
+    assert "LOWER(TRIM(status)) = 'resolved'" in query
+    assert params == (2,)
+
+
+def test_delete_expired_complaints_rejects_non_positive_days():
+    with pytest.raises(ValueError):
+        delete_expired_complaints(retention_days=0)
